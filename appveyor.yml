@@ -72,6 +72,6 @@ artifacts:
 deploy:
   - provider: NuGet
     api_key: 
-      secure: GdfWH5BGrFoHBIuQPebg1ci3odJAeUUOZ2KFJR7y0mBU+kwicu/lNow1vRRjLBU3
+      secure: 9tuSLHZM2twR1FSdZBfmqI09LtiPMaRGEbTcqZxsIZ0+bjHUTC7GvAC00tIkiiCu
     on:
       appveyor_repo_tag: true
