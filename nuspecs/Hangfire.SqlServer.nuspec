@@ -168,18 +168,18 @@ migration in Hangfire 1.8.0.
     </releaseNotes>
     <dependencies>
       <group targetFramework="net45">
-        <dependency id="Hangfire.Core" version="[0.0.0]" />
+        <dependency id="Hangfire.Core" version="[%version%]" />
       </group>
       
       <group targetFramework="netstandard1.3">
         <dependency id="NETStandard.Library" version="[1.6.0,)" />
         <dependency id="System.Data.Common" version="[4.1.0,)" />
         <dependency id="System.Data.SqlClient" version="[4.1.0,)" />
-        <dependency id="Hangfire.Core" version="[0.0.0]" />
+        <dependency id="Hangfire.Core" version="[%version%]" />
       </group>
 
       <group targetFramework="netstandard2.0">
-        <dependency id="Hangfire.Core" version="[0.0.0]" />
+        <dependency id="Hangfire.Core" version="[%version%]" />
         <dependency id="System.Data.SqlClient" version="[4.4.0,)" />
       </group>
     </dependencies>
