@@ -15,6 +15,9 @@
     <copyright>Copyright © 2017-2026 Hangfire OÜ</copyright>
     <tags>hangfire aspnetcore</tags>
     <releaseNotes><![CDATA[https://www.hangfire.io/blog/
+
+1.7.39
+• Project – Fix NuGet package references to version 0.0.0, instead of the actual one.
 	
 1.7.38
 • Project – Use code signing process for build artifacts.

@@ -23,6 +23,10 @@ https://www.hangfire.io/
 
 Please see https://docs.hangfire.io/en/latest/upgrade-guides/upgrading-to-hangfire-1.7.html to learn how to upgrade from 1.6.X.
 
+1.7.39
+
+• Project – Fix NuGet package references to version 0.0.0, instead of the actual one.
+
 1.7.38
 
 Hangfire.*
