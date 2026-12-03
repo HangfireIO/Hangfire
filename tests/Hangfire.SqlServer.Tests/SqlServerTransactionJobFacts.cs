@@ -231,7 +231,7 @@ values (12345, N'default');";
         {
             var storage = new SqlServerStorage(
                 () => ConnectionUtils.CreateConnection(useMicrosoftDataSqlClient),
-                new SqlServerStorageOptions { SlidingInvisibilityTimeout = TimeSpan.FromSeconds(10) });
+                new SqlServerStorageOptions { UseConditionalAcknowledge = true });
 
             using (var connection = ConnectionUtils.CreateConnection(useMicrosoftDataSqlClient))
             {

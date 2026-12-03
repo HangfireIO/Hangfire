@@ -70,7 +70,7 @@ namespace Hangfire.SqlServer
 
         public void RemoveFromQueue(string expectedState)
         {
-            if (expectedState == null)
+            if (!_storage.Options.UseConditionalAcknowledge || expectedState == null)
             {
                 RemoveFromQueue();
                 return;

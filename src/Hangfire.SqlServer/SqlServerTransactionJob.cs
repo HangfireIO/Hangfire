@@ -70,7 +70,7 @@ namespace Hangfire.SqlServer
         {
             lock (_lockObject)
             {
-                if (expectedState != null)
+                if (_storage.Options.UseConditionalAcknowledge && expectedState != null)
                 {
                     var currentState = _connection.QuerySingleOrDefault<string>(
                         $@"select StateName from [{_storage.SchemaName}].Job with (forceseek) where Id = @id",

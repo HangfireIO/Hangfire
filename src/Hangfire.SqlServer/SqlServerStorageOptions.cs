@@ -138,5 +138,7 @@ namespace Hangfire.SqlServer
         /// enough, so expiration manager becomes the bottleneck.
         /// </summary>
         public int DeleteExpiredBatchSize { get; set; }
+
+        public bool UseConditionalAcknowledge { get; set; }
     }
 }

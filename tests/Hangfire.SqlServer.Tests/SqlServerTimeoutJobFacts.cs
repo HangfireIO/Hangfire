@@ -118,7 +118,7 @@ namespace Hangfire.SqlServer.Tests
         [InlineData(false), InlineData(true)]
         public void RemoveFromQueue_WithExpectedState_ReallyDeletesTheJobFromTheQueue_WhenStateNameMatches(bool useMicrosoftDataSqlClient)
         {
-            UseConnection((sql, storage) =>
+            UseConnectionWithConditionalRemove((sql, storage) =>
             {
                 // Arrange
                 var jobId = CreateJobRecord(sql, "Enqueued");
@@ -141,7 +141,7 @@ namespace Hangfire.SqlServer.Tests
         [InlineData(false), InlineData(true)]
         public void RemoveFromQueue_WithExpectedState_DoesNotDelete_UnrelatedJobs(bool useMicrosoftDataSqlClient)
         {
-            UseConnection((sql, storage) =>
+            UseConnectionWithConditionalRemove((sql, storage) =>
             {
                 // Arrange
                 var jobId = CreateJobRecord(sql, "Enqueued");
@@ -167,7 +167,7 @@ namespace Hangfire.SqlServer.Tests
         [InlineData(false), InlineData(true)]
         public void RemoveFromQueue_WithExpectedState_DoesNotDeleteTheJobFromTheQueue_WhenStateNameDoesNotMatch(bool useMicrosoftDataSqlClient)
         {
-            UseConnection((sql, storage) =>
+            UseConnectionWithConditionalRemove((sql, storage) =>
             {
                 // Arrange
                 var jobId = CreateJobRecord(sql, "Enqueued");
@@ -318,11 +318,17 @@ select scope_identity() as Id";
             return (int)connection.Query(arrangeSql, new { id = jobId, queue, fetchedAt }).Single().Id;
         }
 
-        private static void UseConnection(Action<IDbConnection, SqlServerStorage> action, bool useMicrosoftDataSqlClient)
+        private static void UseConnectionWithConditionalRemove(Action<IDbConnection, SqlServerStorage> action,
+            bool useMicrosoftDataSqlClient)
+        {
+            UseConnection(action, useMicrosoftDataSqlClient, useConditionalRemoveFromQueue: true);
+        }
+
+        private static void UseConnection(Action<IDbConnection, SqlServerStorage> action, bool useMicrosoftDataSqlClient, bool useConditionalRemoveFromQueue = false)
         {
             var storage = new SqlServerStorage(
                 () => ConnectionUtils.CreateConnection(useMicrosoftDataSqlClient),
-                new SqlServerStorageOptions { SlidingInvisibilityTimeout = TimeSpan.FromSeconds(10) });
+                new SqlServerStorageOptions { SlidingInvisibilityTimeout = TimeSpan.FromSeconds(10), UseConditionalAcknowledge = useConditionalRemoveFromQueue});
 
             using (var connection = ConnectionUtils.CreateConnection(useMicrosoftDataSqlClient))
             {
