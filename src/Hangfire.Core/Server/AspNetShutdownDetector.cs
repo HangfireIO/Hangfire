@@ -116,6 +116,7 @@ namespace Hangfire.Server
                         IsBackground = true,
                         Priority = ThreadPriority.AboveNormal
                     };
+                    _checkForShutdownThread.Start();
                 }
             }
             catch (Exception ex) when (ex.IsCatchableExceptionType())
