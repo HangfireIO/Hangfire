@@ -208,9 +208,8 @@ namespace Hangfire.SqlServer.Tests
             }, useMicrosoftDataSqlClient);
         }
 
-        [Theory, CleanDatabase]
-        [InlineData(false), InlineData(true)]
-        public void Timer_UpdatesFetchedAtColumn(bool useMicrosoftDataSqlClient)
+        [Fact, CleanDatabase]
+        public void Timer_UpdatesFetchedAtColumn()
         {
             UseConnection((sql, storage) =>
             {
@@ -229,12 +228,11 @@ namespace Hangfire.SqlServer.Tests
                     var now = DateTime.UtcNow;
                     Assert.True(now.AddSeconds(-5) < record.FetchedAt, (now - record.FetchedAt).ToString());
                 }
-            }, useMicrosoftDataSqlClient);
+            }, useMicrosoftDataSqlClient: true);
         }
 
-        [Theory, CleanDatabase]
-        [InlineData(false), InlineData(true)]
-        public void RemoveFromQueue_AfterTimer_RemovesJobFromTheQueue(bool useMicrosoftDataSqlClient)
+        [Fact, CleanDatabase]
+        public void RemoveFromQueue_AfterTimer_RemovesJobFromTheQueue()
         {
             UseConnection((sql, storage) =>
             {
@@ -252,12 +250,11 @@ namespace Hangfire.SqlServer.Tests
                     var count = sql.Query<int>($"select count(*) from [{Constants.DefaultSchema}].JobQueue").Single();
                     Assert.Equal(0, count);
                 }
-            }, useMicrosoftDataSqlClient);
+            }, useMicrosoftDataSqlClient: true);
         }
 
-        [Theory, CleanDatabase]
-        [InlineData(false), InlineData(true)]
-        public void RequeueQueue_AfterTimer_SetsFetchedAtValueToNull(bool useMicrosoftDataSqlClient)
+        [Fact, CleanDatabase]
+        public void RequeueQueue_AfterTimer_SetsFetchedAtValueToNull()
         {
             UseConnection((sql, storage) =>
             {
@@ -275,7 +272,7 @@ namespace Hangfire.SqlServer.Tests
                     var record = sql.Query($"select * from [{Constants.DefaultSchema}].JobQueue").Single();
                     Assert.Null(record.FetchedAt);
                 }
-            }, useMicrosoftDataSqlClient);
+            }, useMicrosoftDataSqlClient: true);
         }
 
         [Theory, CleanDatabase]

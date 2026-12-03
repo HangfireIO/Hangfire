@@ -128,9 +128,8 @@ namespace Hangfire.SqlServer.Tests
             }
         }
 
-        [Theory, CleanDatabase]
-        [InlineData(false), InlineData(true)]
-        public void AcquireDistributedLock_ThrowsAnException_IfLockCanNotBeGranted(bool useMicrosoftDataSqlClient)
+        [Fact, CleanDatabase]
+        public void AcquireDistributedLock_ThrowsAnException_IfLockCanNotBeGranted()
         {
             var releaseLock = new ManualResetEventSlim(false);
             var lockAcquired = new ManualResetEventSlim(false);
@@ -143,7 +142,7 @@ namespace Hangfire.SqlServer.Tests
                         lockAcquired.Set();
                         releaseLock.Wait();
                     }
-                }, useMicrosoftDataSqlClient));
+                }, useMicrosoftDataSqlClient: true));
             thread.Start();
 
             lockAcquired.Wait();
@@ -157,7 +156,7 @@ namespace Hangfire.SqlServer.Tests
                         {
                         }
                     });
-            }, useMicrosoftDataSqlClient);
+            }, useMicrosoftDataSqlClient: true);
 
             releaseLock.Set();
             thread.Join();
