@@ -22,7 +22,7 @@ using Hangfire.Storage;
 
 namespace Hangfire.SqlServer
 {
-    internal class SqlServerTransactionJob : IFetchedJob
+    internal class SqlServerTransactionJob : IFetchedJobV2
     {
         // Connections to SQL Azure Database that are idle for 30 minutes 
         // or longer will be terminated. And since we are using separate
@@ -66,12 +66,32 @@ namespace Hangfire.SqlServer
         public string JobId { get; }
         public string Queue { get; }
 
-        public void RemoveFromQueue()
+        public void RemoveFromQueue(string expectedState)
         {
             lock (_lockObject)
             {
+                if (expectedState != null)
+                {
+                    var currentState = _connection.QuerySingleOrDefault<string>(
+                        $@"select StateName from [{_storage.SchemaName}].Job with (forceseek) where Id = @id",
+                        new { id = JobId },
+                        transaction: _transaction,
+                        commandTimeout: _storage.CommandTimeout);
+
+                    if (!expectedState.Equals(currentState, StringComparison.OrdinalIgnoreCase))
+                    {
+                        _transaction.Rollback();
+                        return;
+                    }
+                }
+                
                 _transaction.Commit();
             }
+        }
+
+        public void RemoveFromQueue()
+        {
+            RemoveFromQueue(expectedState: null);
         }
 
         public void Requeue()

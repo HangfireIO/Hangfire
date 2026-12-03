@@ -1,7 +1,12 @@
-﻿using System;
+﻿extern alias ReferencedDapper;
+
+using System;
+using System.Collections.Generic;
 using System.Data;
+using Hangfire.Logging;
 using Moq;
 using Xunit;
+using ReferencedDapper::Dapper;
 
 // ReSharper disable AssignNullToNotNullAttribute
 
@@ -116,9 +121,122 @@ namespace Hangfire.SqlServer.Tests
             _connection.Verify(x => x.Dispose());
         }
 
+        [Theory, CleanDatabase]
+        [InlineData(false), InlineData(true)]
+        public void RemoveFromQueue_WithExpectedState_CommitsTransaction_WhenStatesMatch(bool useMicrosoftDataSqlClient)
+        {
+            UseConnection((connection, storage) =>
+            {
+                var jobId = CreateJobRecord(connection, "Enqueued");
+                CreateSimpleJobQueueRecord(connection);
+
+                RemoveFromQueue(storage, connection, jobId.ToString(), expectedState: "Enqueued");
+            }, useMicrosoftDataSqlClient);
+            
+            UseConnection((connection, _) =>
+            {
+                Assert.Null(connection.QuerySingleOrDefault($"select * from {Constants.DefaultSchema}.JobQueue"));
+            }, useMicrosoftDataSqlClient);
+        }
+        
+        [Theory, CleanDatabase]
+        [InlineData(false), InlineData(true)]
+        public void RemoveFromQueue_WithExpectedState_RollbacksTransaction_WhenStatesDoNotMatch(bool useMicrosoftDataSqlClient)
+        {
+            UseConnection((connection, storage) =>
+            {
+                var jobId = CreateJobRecord(connection, "Succeeded");
+                CreateSimpleJobQueueRecord(connection);
+
+                RemoveFromQueue(storage, connection, jobId.ToString(), expectedState: "Enqueued");
+            }, useMicrosoftDataSqlClient);
+            
+            UseConnection((connection, _) =>
+            {
+                Assert.NotNull(connection.QuerySingleOrDefault($"select * from {Constants.DefaultSchema}.JobQueue"));
+            }, useMicrosoftDataSqlClient);
+        }
+
+        [Theory, CleanDatabase]
+        [InlineData(false), InlineData(true)]
+        public void RemoveFromQueue_WithExpectedState_CommitsTransaction_WhenJobDoesNotExist_RergardlessOfExpectedState(bool useMicrosoftDataSqlClient)
+        {
+            UseConnection((connection, storage) =>
+            {
+                RemoveFromQueue(storage, connection, "12345", expectedState: "Enqueued");
+            }, useMicrosoftDataSqlClient);
+            
+            UseConnection((connection, _) =>
+            {
+                Assert.Null(connection.QuerySingleOrDefault($"select * from {Constants.DefaultSchema}.JobQueue"));
+            }, useMicrosoftDataSqlClient);
+        }
+        
+        [Theory, CleanDatabase]
+        [InlineData(false), InlineData(true)]
+        public void RemoveFromQueue_WithNullExpectedState_CommitsTransaction_RegardlessOfJobState(bool useMicrosoftDataSqlClient)
+        {
+            UseConnection((connection, storage) =>
+            {
+                var jobId = CreateJobRecord(connection, "Succeeded");
+                CreateSimpleJobQueueRecord(connection);
+
+                RemoveFromQueue(storage, connection, jobId.ToString(), expectedState: null);
+            }, useMicrosoftDataSqlClient);
+            
+            UseConnection((connection, _) =>
+            {
+                Assert.Null(connection.QuerySingleOrDefault($"select * from {Constants.DefaultSchema}.JobQueue"));
+            }, useMicrosoftDataSqlClient);
+        }
+
         private SqlServerTransactionJob CreateFetchedJob(string jobId, string queue)
         {
             return new SqlServerTransactionJob(_storage.Object, _connection.Object, _transaction.Object, jobId, queue);
+        }
+        
+        private static int CreateJobRecord(IDbConnection connection, string stateName)
+        {
+            var arrangeSql = $@"
+insert into [{Constants.DefaultSchema}].Job (StateName, InvocationData, Arguments, CreatedAt)
+values (@stateName, N'', N'', getutcdate());
+select scope_identity() as Id";
+
+            return connection.QuerySingle<int>(arrangeSql, new { stateName });
+        }
+
+        private static void CreateSimpleJobQueueRecord(IDbConnection connection)
+        {
+            var arrangeSql = $@"
+insert into [{Constants.DefaultSchema}].JobQueue (JobId, Queue)
+values (12345, N'default');";
+
+            connection.Execute(arrangeSql);
+        }
+
+        private static void RemoveFromQueue(SqlServerStorage storage, IDbConnection connection, string jobId, string expectedState)
+        {
+            using (var transaction = connection.BeginTransaction())
+            {
+                connection.Execute($@"delete top(1) from [{Constants.DefaultSchema}].JobQueue", transaction: transaction);
+                
+                using (var fetched = new SqlServerTransactionJob(storage, connection, transaction, jobId, "default"))
+                {
+                    fetched.RemoveFromQueue(expectedState);
+                }
+            }
+        }
+        
+        private static void UseConnection(Action<IDbConnection, SqlServerStorage> action, bool useMicrosoftDataSqlClient)
+        {
+            var storage = new SqlServerStorage(
+                () => ConnectionUtils.CreateConnection(useMicrosoftDataSqlClient),
+                new SqlServerStorageOptions { SlidingInvisibilityTimeout = TimeSpan.FromSeconds(10) });
+
+            using (var connection = ConnectionUtils.CreateConnection(useMicrosoftDataSqlClient))
+            {
+                action(connection, storage);
+            }
         }
     }
 }

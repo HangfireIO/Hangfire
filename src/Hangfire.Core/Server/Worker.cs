@@ -124,7 +124,7 @@ namespace Hangfire.Server
                         {
                             // We should forget a job in a wrong state, or when timeout exceeded.
                             requeueOnException = false;
-                            fetchedJob.RemoveFromQueue();
+                            RemoveFetchedJobFromQueue(fetchedJob, expectedState: appliedState?.Name);
                             return;
                         }
                     }
@@ -138,8 +138,7 @@ namespace Hangfire.Server
 
                     if (state != null)
                     {
-                        // Ignore return value, because we should not do anything when current state is not Processing.
-                        TryChangeState(context, connection, fetchedJob, state, new[] { ProcessingState.StateName }, CancellationToken.None, context.ShutdownToken);
+                        state = TryChangeState(context, connection, fetchedJob, state, new[] { ProcessingState.StateName }, CancellationToken.None, context.ShutdownToken);
                     }
 
                     // Checkpoint #4. The job was performed, and it is in the one
@@ -148,7 +147,7 @@ namespace Hangfire.Server
                     // processing information.
 
                     requeueOnException = false;
-                    fetchedJob.RemoveFromQueue();
+                    RemoveFetchedJobFromQueue(fetchedJob, expectedState: state?.Name);
 
                     // Success point. No things must be done after previous command
                     // was succeeded.
@@ -169,6 +168,14 @@ namespace Hangfire.Server
                     throw;
                 }
             }
+        }
+
+        private void RemoveFetchedJobFromQueue(IFetchedJob fetchedJob, string expectedState)
+        {
+            if (fetchedJob is IFetchedJobV2 fetchedJobV2)
+                fetchedJobV2.RemoveFromQueue(expectedState);
+            else
+                fetchedJob.RemoveFromQueue();
         }
 
         private IState TryChangeState(

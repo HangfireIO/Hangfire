@@ -21,6 +21,7 @@ namespace Hangfire.Core.Tests.Server
         private readonly Mock<IStorageConnection> _connection;
         private readonly Mock<IBackgroundJobStateChanger> _stateChanger;
         private readonly Mock<IFetchedJob> _fetchedJob;
+        private readonly Mock<IFetchedJobV2> _fetchedJobV2;
         private readonly Mock<IBackgroundJobPerformer> _performer;
         private readonly BackgroundProcessContextMock _context;
 
@@ -35,6 +36,9 @@ namespace Hangfire.Core.Tests.Server
 
             _fetchedJob = new Mock<IFetchedJob>();
             _fetchedJob.Setup(x => x.JobId).Returns(JobId);
+
+            _fetchedJobV2 = new Mock<IFetchedJobV2>();
+            _fetchedJobV2.Setup(x => x.JobId).Returns(JobId);
 
             _connection
                 .Setup(x => x.FetchNextJob(_queues, It.IsNotNull<CancellationToken>()))
@@ -102,6 +106,25 @@ namespace Hangfire.Core.Tests.Server
 
             _fetchedJob.Verify(x => x.RemoveFromQueue());
         }
+        
+        [Fact]
+        public void Execute_WithFetchedJobV2_PassesSucceededState_AsTheExpectedOne()
+        {
+            _connection
+                .Setup(x => x.FetchNextJob(_queues, It.IsNotNull<CancellationToken>()))
+                .Returns(_fetchedJobV2.Object);
+
+            var worker = CreateWorker();
+
+            worker.Execute(_context.Object);
+
+            _connection.Verify(
+                x => x.FetchNextJob(_queues, _context.StoppingTokenSource.Token),
+                Times.Once);
+
+            _fetchedJobV2.Verify(x => x.RemoveFromQueue("Succeeded"));
+            _fetchedJobV2.Verify(x => x.RemoveFromQueue(), Times.Never);
+        }
 
         [Fact]
         public void Execute_RequeuesAJob_WhenThereWasAnException()
@@ -117,6 +140,27 @@ namespace Hangfire.Core.Tests.Server
 
             _fetchedJob.Verify(x => x.RemoveFromQueue(), Times.Never);
             _fetchedJob.Verify(x => x.Requeue());
+        }
+
+        [Fact]
+        public void Execute_WithFetchedJobV2_RequeuesAJob_WhenThereWasAnException()
+        {
+            _connection
+                .Setup(x => x.FetchNextJob(_queues, It.IsNotNull<CancellationToken>()))
+                .Returns(_fetchedJobV2.Object);
+
+            _stateChanger
+                .Setup(x => x.ChangeState(It.IsAny<StateChangeContext>()))
+                .Throws<InvalidOperationException>();
+
+            var worker = CreateWorker(1);
+
+            Assert.Throws<InvalidOperationException>(
+                () => worker.Execute(_context.Object));
+
+            _fetchedJobV2.Verify(x => x.RemoveFromQueue(), Times.Never);
+            _fetchedJobV2.Verify(x => x.RemoveFromQueue(It.IsAny<string>()), Times.Never);
+            _fetchedJobV2.Verify(x => x.Requeue());
         }
 
         [Fact]
@@ -136,6 +180,30 @@ namespace Hangfire.Core.Tests.Server
 
             _fetchedJob.Verify(x => x.RemoveFromQueue(), Times.Once);
             _fetchedJob.Verify(x => x.Requeue(), Times.Never);
+        }
+        
+        [Fact]
+        public void Execute_WithFetchedJobV2_MovesAJobToTheFailedState_WithFiltersDisabled_WhenStateChangerThrowsAnException_WithFailedStateAsTheExpectedOne()
+        {
+            _connection
+                .Setup(x => x.FetchNextJob(_queues, It.IsNotNull<CancellationToken>()))
+                .Returns(_fetchedJobV2.Object);
+            
+            _stateChanger
+                .Setup(x => x.ChangeState(It.Is<StateChangeContext>(y => y.NewState.Name != FailedState.StateName)))
+                .Throws<InvalidOperationException>();
+
+            var worker = CreateWorker(1);
+
+            worker.Execute(_context.Object);
+
+            _stateChanger.Verify(x => x.ChangeState(It.Is<StateChangeContext>(y =>
+                y.NewState.Name == FailedState.StateName &&
+                y.DisableFilters == true)));
+
+            _fetchedJobV2.Verify(x => x.RemoveFromQueue("Failed"), Times.Once);
+            _fetchedJobV2.Verify(x => x.RemoveFromQueue(), Times.Never);
+            _fetchedJobV2.Verify(x => x.Requeue(), Times.Never);
         }
 
         [Fact, Sequence]
@@ -216,6 +284,73 @@ namespace Hangfire.Core.Tests.Server
         }
 
         [Fact]
+        public void Execute_DoesNotRun_PerformanceProcess_AndRemoveJobFromItsQueue_WhenFetchedJob_MovedToNonProcessingState()
+        {
+            // Arrange
+            _stateChanger
+                .Setup(x => x.ChangeState(It.Is<StateChangeContext>(ctx => ctx.NewState is ProcessingState)))
+                .Returns(new DeletedState());
+
+            var worker = CreateWorker();
+            
+            // Act
+            worker.Execute(_context.Object);
+            
+            // Assert
+            _performer.Verify(x => x.Perform(It.IsAny<PerformContext>()), Times.Never);
+            _fetchedJob.Verify(x => x.RemoveFromQueue());
+            _fetchedJob.Verify(x => x.Requeue(), Times.Never);
+        }
+        
+        [Fact]
+        public void Execute_WithFetchedJobV2_DoesNotRun_PerformanceProcess_AndRemoveJobFromItsQueue_WhenFetchedJob_MovedToNonProcessingState_PassingItAsExpected()
+        {
+            // Arrange
+            _connection
+                .Setup(x => x.FetchNextJob(_queues, It.IsNotNull<CancellationToken>()))
+                .Returns(_fetchedJobV2.Object);
+            
+            _stateChanger
+                .Setup(x => x.ChangeState(It.Is<StateChangeContext>(ctx => ctx.NewState is ProcessingState)))
+                .Returns(new DeletedState());
+
+            var worker = CreateWorker();
+            
+            // Act
+            worker.Execute(_context.Object);
+            
+            // Assert
+            _performer.Verify(x => x.Perform(It.IsAny<PerformContext>()), Times.Never);
+
+            _fetchedJobV2.Verify(x => x.RemoveFromQueue("Deleted"));
+            _fetchedJobV2.Verify(x => x.RemoveFromQueue(), Times.Never);
+            _fetchedJobV2.Verify(x => x.Requeue(), Times.Never);
+        }
+        
+        [Fact]
+        public void Execute_WithFetchedJobV2_PassesActualStateAsExpected_WhenFetchedJob_MovedToAnotherState_OnCompletion()
+        {
+            // Arrange
+            _connection
+                .Setup(x => x.FetchNextJob(_queues, It.IsNotNull<CancellationToken>()))
+                .Returns(_fetchedJobV2.Object);
+            
+            _stateChanger
+                .Setup(x => x.ChangeState(It.Is<StateChangeContext>(ctx => ctx.NewState is SucceededState)))
+                .Returns(new DeletedState());
+
+            var worker = CreateWorker();
+            
+            // Act
+            worker.Execute(_context.Object);
+            
+            // Assert
+            _fetchedJobV2.Verify(x => x.RemoveFromQueue("Deleted"));
+            _fetchedJobV2.Verify(x => x.RemoveFromQueue(), Times.Never);
+            _fetchedJobV2.Verify(x => x.Requeue(), Times.Never);
+        }
+
+        [Fact]
         public void Execute_Runs_PerformanceProcess()
         {
             var worker = CreateWorker();
@@ -284,6 +419,30 @@ namespace Hangfire.Core.Tests.Server
                 Times.Never);
             _fetchedJob.Verify(x => x.RemoveFromQueue());
             _fetchedJob.Verify(x => x.Requeue(), Times.Never);
+        }
+        
+        [Fact]
+        public void Execute_WithFetchedJobV2_DoesNotMoveAJobToFailedState_AndRemovesJobFromQueue_WhenProcessThrowsJobAbortedException_WithNullExpectedState()
+        {
+            // Arrange
+            _connection
+                .Setup(x => x.FetchNextJob(_queues, It.IsNotNull<CancellationToken>()))
+                .Returns(_fetchedJobV2.Object);
+
+            _performer.Setup(x => x.Perform(It.IsAny<PerformContext>()))
+                .Throws<JobAbortedException>();
+
+            var worker = CreateWorker();
+
+            // Act
+            worker.Execute(_context.Object);
+
+            _stateChanger.Verify(
+                x => x.ChangeState(It.Is<StateChangeContext>(ctx => ctx.NewState is FailedState)),
+                Times.Never);
+            _fetchedJobV2.Verify(x => x.RemoveFromQueue(null));
+            _fetchedJobV2.Verify(x => x.RemoveFromQueue(), Times.Never);
+            _fetchedJobV2.Verify(x => x.Requeue(), Times.Never);
         }
 
         [Fact]

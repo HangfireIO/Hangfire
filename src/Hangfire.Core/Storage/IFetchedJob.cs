@@ -24,4 +24,9 @@ namespace Hangfire.Storage
         void RemoveFromQueue();
         void Requeue();
     }
+
+    public interface IFetchedJobV2 : IFetchedJob
+    {
+        void RemoveFromQueue(string expectedState);
+    }
 }

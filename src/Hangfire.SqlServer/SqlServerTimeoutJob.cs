@@ -22,7 +22,7 @@ using Hangfire.Storage;
 
 namespace Hangfire.SqlServer
 {
-    internal class SqlServerTimeoutJob : IFetchedJob
+    internal class SqlServerTimeoutJob : IFetchedJobV2
     {
         private readonly ILog _logger = LogProvider.GetLogger(typeof(SqlServerTimeoutJob));
 
@@ -67,6 +67,34 @@ namespace Hangfire.SqlServer
         public string Queue { get; }
 
         internal DateTime? FetchedAt { get; private set; }
+
+        public void RemoveFromQueue(string expectedState)
+        {
+            if (expectedState == null)
+            {
+                RemoveFromQueue();
+                return;
+            }
+            
+            lock (_syncRoot)
+            {
+                if (!FetchedAt.HasValue) return;
+
+                _storage.UseConnection(null, connection =>
+                {
+                    var affected = connection.Execute(
+@$"delete JQ from [{_storage.SchemaName}].JobQueue JQ with ({GetTableHints()})
+inner join [{_storage.SchemaName}].Job J with (forceseek, updlock, rowlock)
+on J.Id = JQ.JobId
+where JQ.Queue = @queue and JQ.Id = @id and JQ.FetchedAt = @fetchedAt and J.StateName = @stateName",
+                        new { queue = Queue, id = Id, fetchedAt = FetchedAt, stateName = expectedState },
+                        commandTimeout: _storage.CommandTimeout);
+
+                    _removedFromQueue = true;
+                    return affected != 0;
+                });
+            }
+        }
 
         public void RemoveFromQueue()
         {

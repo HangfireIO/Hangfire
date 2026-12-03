@@ -113,6 +113,78 @@ namespace Hangfire.SqlServer.Tests
                 }
             }, useMicrosoftDataSqlClient);
         }
+        
+        [Theory, CleanDatabase]
+        [InlineData(false), InlineData(true)]
+        public void RemoveFromQueue_WithExpectedState_ReallyDeletesTheJobFromTheQueue_WhenStateNameMatches(bool useMicrosoftDataSqlClient)
+        {
+            UseConnection((sql, storage) =>
+            {
+                // Arrange
+                var jobId = CreateJobRecord(sql, "Enqueued");
+                var id = CreateJobQueueRecord(sql, jobId.ToString(), "default", FetchedAt);
+                using (var processingJob = new SqlServerTimeoutJob(storage, id, jobId.ToString(), "default", FetchedAt))
+                {
+                    processingJob.DisposeTimer();
+
+                    // Act
+                    processingJob.RemoveFromQueue("Enqueued");
+
+                    // Assert
+                    var count = sql.Query<int>($"select count(*) from [{Constants.DefaultSchema}].JobQueue").Single();
+                    Assert.Equal(0, count);
+                }
+            }, useMicrosoftDataSqlClient);
+        }
+        
+        [Theory, CleanDatabase]
+        [InlineData(false), InlineData(true)]
+        public void RemoveFromQueue_WithExpectedState_DoesNotDelete_UnrelatedJobs(bool useMicrosoftDataSqlClient)
+        {
+            UseConnection((sql, storage) =>
+            {
+                // Arrange
+                var jobId = CreateJobRecord(sql, "Enqueued");
+                CreateJobQueueRecord(sql, jobId.ToString(), "default", FetchedAt);
+                CreateJobQueueRecord(sql, jobId.ToString(), "critical", FetchedAt);
+                CreateJobQueueRecord(sql, (jobId + 1).ToString(), "default", FetchedAt);
+
+                using (var fetchedJob = new SqlServerTimeoutJob(storage, 999, jobId.ToString(), "default", FetchedAt))
+                {
+                    fetchedJob.DisposeTimer();
+
+                    // Act
+                    fetchedJob.RemoveFromQueue("Enqueued");
+
+                    // Assert
+                    var count = sql.Query<int>($"select count(*) from [{Constants.DefaultSchema}].JobQueue").Single();
+                    Assert.Equal(3, count);
+                }
+            }, useMicrosoftDataSqlClient);
+        }
+        
+        [Theory, CleanDatabase]
+        [InlineData(false), InlineData(true)]
+        public void RemoveFromQueue_WithExpectedState_DoesNotDeleteTheJobFromTheQueue_WhenStateNameDoesNotMatch(bool useMicrosoftDataSqlClient)
+        {
+            UseConnection((sql, storage) =>
+            {
+                // Arrange
+                var jobId = CreateJobRecord(sql, "Enqueued");
+                var id = CreateJobQueueRecord(sql, jobId.ToString(), "default", FetchedAt);
+                using (var processingJob = new SqlServerTimeoutJob(storage, id, jobId.ToString(), "default", FetchedAt))
+                {
+                    processingJob.DisposeTimer();
+
+                    // Act
+                    processingJob.RemoveFromQueue("Processing");
+
+                    // Assert
+                    var count = sql.Query<int>($"select count(*) from [{Constants.DefaultSchema}].JobQueue").Single();
+                    Assert.Equal(1, count);
+                }
+            }, useMicrosoftDataSqlClient);
+        }
 
         [Theory, CleanDatabase]
         [InlineData(false), InlineData(true)]
@@ -224,6 +296,16 @@ namespace Hangfire.SqlServer.Tests
                     Assert.Null(record.FetchedAt);
                 }
             }, useMicrosoftDataSqlClient);
+        }
+
+        private static int CreateJobRecord(IDbConnection connection, string stateName)
+        {
+            var arrangeSql = $@"
+insert into [{Constants.DefaultSchema}].Job (StateName, InvocationData, Arguments, CreatedAt)
+values (@stateName, N'', N'', getutcdate());
+select scope_identity() as Id";
+
+            return connection.QuerySingle<int>(arrangeSql, new { stateName });
         }
 
         private static int CreateJobQueueRecord(IDbConnection connection, string jobId, string queue, DateTime? fetchedAt)
