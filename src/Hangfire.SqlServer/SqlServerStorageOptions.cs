@@ -139,6 +139,13 @@ namespace Hangfire.SqlServer
         /// </summary>
         public int DeleteExpiredBatchSize { get; set; }
 
+        /// <summary>
+        /// Gets or sets a value indicating whether the background job should be checked against its
+        /// expected state right before removing its identifier from the queue. This option is useful
+        /// for databases where the durability guarantee is relaxed, including those with configured
+        /// delayed durability or with enabled asynchronous replication.
+        /// </summary>
+        /// <remarks>The default value is <c>false</c>.</remarks>
         public bool UseConditionalAcknowledge { get; set; }
     }
 }
