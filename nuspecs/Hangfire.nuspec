@@ -23,6 +23,16 @@ https://www.hangfire.io/
 
 Please see https://docs.hangfire.io/en/latest/upgrade-guides/upgrading-to-hangfire-1.7.html to learn how to upgrade from 1.6.X.
 
+1.7.40
+
+Hangfire.Core
+
+• Fixed – `AspNetShutdownDetector` for early ASP.NET shutdown detection is not working since 1.7.30.
+
+Hangfire.SqlServer
+
+• Added – Conditional `RemoveFromQueue` support with the new `UseConditionalAcknowledge` option.
+
 1.7.39
 
 • Project – Fix NuGet package references to version 0.0.0, instead of the actual one.
