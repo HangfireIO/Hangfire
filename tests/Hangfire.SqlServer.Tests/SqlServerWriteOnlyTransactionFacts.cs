@@ -1071,6 +1071,62 @@ select scope_identity() as Id";
 
         [Theory, CleanDatabase]
         [MemberData(nameof(GetConfiguration))]
+        public void InsertToList_DoesNotWait_WhenOnlyNewerRecordsWithTheSameKeyAreLocked(bool useBatching, bool useMicrosoftDataSqlClient, bool disableTransactionScope)
+        {
+            UseConnection(sql =>
+            {
+                Commit(x =>
+                {
+                    x.InsertToList("my-key", "1");
+                    x.InsertToList("my-key", "2");
+                }, useMicrosoftDataSqlClient, useBatching, disableTransactionScope);
+
+                using (var transaction = sql.BeginTransaction())
+                {
+                    LockListRecord(sql, transaction, "max");
+
+                    Commit(
+                        x => x.InsertToList("my-key", "3"),
+                        useMicrosoftDataSqlClient, useBatching, disableTransactionScope,
+                        options => options.CommandTimeout = TimeSpan.FromSeconds(5));
+                }
+
+                var values = sql.Query<string>($"select [Value] from [{Constants.DefaultSchema}].List order by Id");
+
+                Assert.Equal(new[] { "1", "2", "3" }, values);
+            }, useMicrosoftDataSqlClient);
+        }
+
+        [Theory, CleanDatabase]
+        [MemberData(nameof(GetConfiguration))]
+        public void InsertToList_Waits_WhenTheOldestRecordWithTheSameKeyIsLocked(bool useBatching, bool useMicrosoftDataSqlClient, bool disableTransactionScope)
+        {
+            UseConnection(sql =>
+            {
+                Commit(x =>
+                {
+                    x.InsertToList("my-key", "1");
+                    x.InsertToList("my-key", "2");
+                }, useMicrosoftDataSqlClient, useBatching, disableTransactionScope);
+
+                using (var transaction = sql.BeginTransaction())
+                {
+                    LockListRecord(sql, transaction, "min");
+
+                    Assert.ThrowsAny<DbException>(() => Commit(
+                        x => x.InsertToList("my-key", "3"),
+                        useMicrosoftDataSqlClient, useBatching, disableTransactionScope,
+                        options => options.CommandTimeout = TimeSpan.FromSeconds(1)));
+                }
+
+                var values = sql.Query<string>($"select [Value] from [{Constants.DefaultSchema}].List order by Id");
+
+                Assert.Equal(new[] { "1", "2" }, values);
+            }, useMicrosoftDataSqlClient);
+        }
+
+        [Theory, CleanDatabase]
+        [MemberData(nameof(GetConfiguration))]
         public void RemoveFromList_ThrowsAnException_WhenKeyIsNull(bool useBatching, bool useMicrosoftDataSqlClient, bool disableTransactionScope)
         {
             UseConnection(sql =>
@@ -2312,6 +2368,18 @@ values (@jobId, '', '', getutcdate())";
                 transaction.AcquireDistributedLock("hello", TimeSpan.FromSeconds(15));
                 transaction.Commit();
             }, useMicrosoftDataSqlClient, useBatching, disableTransactionScope);
+        }
+
+        private static void LockListRecord(DbConnection connection, DbTransaction transaction, string idAggregate)
+        {
+            var id = connection.Query<long>(
+                $"select {idAggregate}(Id) from [{Constants.DefaultSchema}].List where [Key] = N'my-key'",
+                transaction: transaction).Single();
+
+            connection.Execute(
+                $"update [{Constants.DefaultSchema}].List set [Value] = [Value] where [Key] = N'my-key' and Id = @id",
+                new { id },
+                transaction);
         }
 
         private static void UseConnection(Action<DbConnection> action, bool useMicrosoftDataSqlClient)
