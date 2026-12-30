@@ -353,8 +353,8 @@ $@"delete S from [{schemaName}].[Set] S with (forceseek) where [Key] = @key and 
             if (value == null) throw new ArgumentNullException(nameof(value));
 
             var query = _storage.GetQueryFromTemplate(static schemaName => $@"
-select [Key] from [{schemaName}].List with (xlock, forceseek)
-where [Key] = @key;
+select top (1) [Key] from [{schemaName}].List with (xlock, forceseek)
+where [Key] = @key order by [Id];
 insert into [{schemaName}].List ([Key], Value) values (@key, @value);");
 
             AcquireListLock(key);
