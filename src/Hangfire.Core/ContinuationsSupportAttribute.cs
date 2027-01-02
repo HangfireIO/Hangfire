@@ -37,7 +37,7 @@ namespace Hangfire
 
         private readonly bool _pushResults;
         private readonly HashSet<string> _knownFinalStates;
-        private readonly IBackgroundJobStateChanger _stateChanger;
+        private readonly Lazy<IBackgroundJobStateChanger> _stateChanger;
 
         public ContinuationsSupportAttribute()
             : this(false)
@@ -55,7 +55,12 @@ namespace Hangfire
         }
 
         public ContinuationsSupportAttribute(bool pushResults, HashSet<string> knownFinalStates)
-            : this(pushResults, knownFinalStates, new BackgroundJobStateChanger())
+            : this(pushResults, knownFinalStates,
+                // Lazy: constructing BackgroundJobStateChanger reads
+                // JobFilterProviders.Providers, whose initializer reads
+                // GlobalJobFilters.Filters. Creating it eagerly here closes
+                // a static-constructor cycle between the two types (#2606).
+                new Lazy<IBackgroundJobStateChanger>(() => new BackgroundJobStateChanger()))
         {
         }
 
@@ -70,6 +75,17 @@ namespace Hangfire
             bool pushResults,
             [NotNull] HashSet<string> knownFinalStates, 
             [NotNull] IBackgroundJobStateChanger stateChanger)
+            : this(pushResults, knownFinalStates,
+                stateChanger == null
+                    ? throw new ArgumentNullException(nameof(stateChanger))
+                    : new Lazy<IBackgroundJobStateChanger>(() => stateChanger))
+        {
+        }
+
+        private ContinuationsSupportAttribute(
+            bool pushResults,
+            [NotNull] HashSet<string> knownFinalStates,
+            [NotNull] Lazy<IBackgroundJobStateChanger> stateChanger)
         {
             if (knownFinalStates == null) throw new ArgumentNullException(nameof(knownFinalStates));
             if (stateChanger == null) throw new ArgumentNullException(nameof(stateChanger));
@@ -269,7 +285,7 @@ namespace Hangfire
                     context.Connection.SetJobParameter(tuple.Key, "AntecedentException", antecedentException);
                 }
 
-                _stateChanger.ChangeState(new StateChangeContext(
+                _stateChanger.Value.ChangeState(new StateChangeContext(
                     context.Storage,
                     context.Connection,
                     tuple.Key,
